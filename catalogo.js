@@ -10,9 +10,10 @@
    ========================================================= */
 
 const CLAVE_PEDIDO = "mo_pedido";
+const BCV_CACHE_KEY = "mo_bcv_tasa_oficial";
 const MAX_CANT = 99;
 const DIAS_NUEVO = 7;
-const MAX_PILLS_TARJETA = 6;
+const MAX_PILLS_TARJETA = 4;
 
 // Iconos y descripciones breves para el Mega Menu de 3 columnas y el Mobile Bottom Sheet
 const META_CATEGORIAS = {
@@ -47,6 +48,7 @@ const pub = {
   seleccion: {},       // idProducto -> nombre de la variante seleccionada en su tarjeta
   fotos: [],
   heroPieUrl: "",
+  tasaBcv: 0,
   tipo: "todos",
   q: "",
   orden: "destacados",
@@ -60,6 +62,76 @@ let pedido = [];   // [{ id, variante, cantidad }]. Precio y disponibilidad se l
 let detalle = null; // { id, variante } del producto abierto en la ficha
 let vista = null;   // "pedido" o "detalle": qué hay dentro del panel modal abierto
 let bsContexto = null; // { modo: "categorias" | "variantes" | "orden", id?: string }
+
+/* ---------- Tasa oficial del BCV en vivo (con caché local) ---------- */
+function formatearBs(valor) {
+  return (Number(valor) || 0).toLocaleString("es-VE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function leerTasaBcvCache() {
+  try {
+    const n = Number(localStorage.getItem(BCV_CACHE_KEY));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function aplicarTasaBcv(tasa) {
+  const n = Number(tasa);
+  if (Number.isFinite(n) && n > 0) {
+    pub.tasaBcv = Math.round(n * 100) / 100;
+    try { localStorage.setItem(BCV_CACHE_KEY, String(pub.tasaBcv)); } catch { /* sin almacenamiento */ }
+  }
+  const texto = pub.tasaBcv > 0 ? `Bs. ${formatearBs(pub.tasaBcv)}` : "Consultando…";
+  $$("[data-bcv-valor]").forEach(el => { el.textContent = texto; });
+  if (vista === "pedido" && !$("#modal").hidden) pintarPedido();
+  if (vista === "detalle" && !$("#modal").hidden) pintarDetalle();
+}
+
+async function sincronizarTasaBcvOficial() {
+  const guardada = leerTasaBcvCache();
+  if (guardada > 0) aplicarTasaBcv(guardada);
+
+  const fuentes = [
+    async () => {
+      const res = await fetch("https://ve.dolarapi.com/v1/dolares/oficial", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      return Number(data && (data.promedio || data.venta || data.compra));
+    },
+    async () => {
+      const res = await fetch("https://pydolarve.org/api/v1/dollar?page=bcv", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      return Number(data && data.monitors && data.monitors.usd && data.monitors.usd.price);
+    },
+    async () => {
+      const res = await fetch("https://open.er-api.com/v6/latest/USD", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      return Number(data && data.rates && data.rates.VES);
+    },
+  ];
+
+  for (const leer of fuentes) {
+    try {
+      const tasa = await leer();
+      if (Number.isFinite(tasa) && tasa > 0) {
+        aplicarTasaBcv(tasa);
+        return pub.tasaBcv;
+      }
+    } catch { /* intenta la siguiente fuente */ }
+  }
+
+  if (!pub.tasaBcv) {
+    $$("[data-bcv-valor]").forEach(el => { el.textContent = "Oficial BCV"; });
+  }
+  return pub.tasaBcv;
+}
 
 const urlSegura = u => (/^https?:\/\//i.test(String(u || "")) ? String(u) : "");
 const fotosDe = p => (Array.isArray(p.fotos) ? p.fotos.map(urlSegura).filter(Boolean) : []);
@@ -265,8 +337,8 @@ function textoBusqueda(p) {
   return norma(`${p.nombre} ${p.codigo || ""} ${p.descripcion || ""} ${CATEGORIAS[p.tipo] || ""} ${nombresVars} ${usos}`);
 }
 
-/* ---------- Rotación suave de fotos en el banner principal y pie Hero ---------- */
-function iniciarRotacion(imgs, ms) {
+/* ---------- Carrusel interactivo principal (auto-rotación, flechas, puntos y swipe) ---------- */
+function iniciarRotacion(imgs, dots, ms) {
   let i = 0;
   let timer = null;
 
@@ -274,28 +346,69 @@ function iniciarRotacion(imgs, ms) {
     if (!imgs.length) return;
     i = (n + imgs.length) % imgs.length;
     imgs.forEach((im, k) => im.classList.toggle("on", k === i));
+    dots.forEach((dot, k) => {
+      dot.classList.toggle("on", k === i);
+      dot.setAttribute("aria-current", k === i ? "true" : "false");
+    });
   };
   const parar = () => clearInterval(timer);
   const arrancar = () => {
     parar();
     if (imgs.length > 1) timer = setInterval(() => pintar(i + 1), ms);
   };
+  const ir = n => {
+    pintar(n);
+    arrancar();
+  };
+  const mover = delta => ir(i + delta);
 
   pintar(0);
   arrancar();
-  return { parar, arrancar };
+  return { parar, arrancar, ir, mover };
 }
 
 function pintarFondoHero() {
   const fondo = $("#heroFondo");
+  const prevBtn = $("#heroPrev");
+  const nextBtn = $("#heroNext");
+  const dotsWrap = $("#heroDots");
   if (!fondo) return;
+
   if (rotFondo) rotFondo.parar();
   rotFondo = null;
+
   const fotos = pub.fotos;
-  fondo.innerHTML = fotos.map((u, i) => `<img src="${esc(u)}" alt="" class="${i === 0 ? "on" : ""}" loading="lazy">`).join("");
-  if (fotos.length > 1) {
-    rotFondo = iniciarRotacion($$("img", fondo), 6500);
+  fondo.innerHTML = fotos
+    .map((u, i) => `<img src="${esc(u)}" alt="" class="${i === 0 ? "on" : ""}" decoding="async" ${i === 0 ? 'fetchpriority="high"' : ""}>`)
+    .join("");
+
+  const hayVarias = fotos.length > 1;
+  if (prevBtn) prevBtn.hidden = !hayVarias;
+  if (nextBtn) nextBtn.hidden = !hayVarias;
+  if (dotsWrap) {
+    dotsWrap.hidden = !hayVarias;
+    dotsWrap.innerHTML = hayVarias
+      ? fotos.map((_, i) => `<button type="button" class="hero-dot ${i === 0 ? "on" : ""}" data-hero-dot="${i}" aria-label="Ver imagen ${i + 1}" aria-current="${i === 0 ? "true" : "false"}"></button>`).join("")
+      : "";
   }
+
+  if (hayVarias) {
+    rotFondo = iniciarRotacion($$("img", fondo), dotsWrap ? $$("button", dotsWrap) : [], 5500);
+  }
+}
+
+function configurarGestoCarrusel() {
+  const hero = $("#inicio");
+  if (!hero) return;
+  let xIni = 0;
+  hero.addEventListener("touchstart", e => {
+    if (e.touches && e.touches.length === 1) xIni = e.touches[0].clientX;
+  }, { passive: true });
+  hero.addEventListener("touchend", e => {
+    if (!rotFondo || !e.changedTouches || !e.changedTouches.length) return;
+    const diff = e.changedTouches[0].clientX - xIni;
+    if (Math.abs(diff) > 42) rotFondo.mover(diff < 0 ? 1 : -1);
+  }, { passive: true });
 }
 
 function pintarPieHero() {
@@ -713,20 +826,13 @@ function lineasPedido() {
 function actualizarFab() {
   const n = pedido.reduce((a, l) => a + l.cantidad, 0);
   const texto = n > 99 ? "99+" : String(n);
-  const num = $("#fabNum");
-  if (num) {
-    num.textContent = texto;
-    num.hidden = n === 0;
-  }
-  const topNum = $("#topPedidoNum");
-  if (topNum) {
-    topNum.textContent = texto;
-    topNum.hidden = n === 0;
-  }
-  const subPed = $("#optSubPedido");
-  if (subPed) {
-    subPed.textContent = n > 0 ? `Tienes ${n} artículo(s) en tu pedido` : "Envía tu lista directo por WhatsApp";
-  }
+  ["#fabNum", "#topPedidoNum", "#mobileNavPedidoNum"].forEach(sel => {
+    const el = $(sel);
+    if (el) {
+      el.textContent = texto;
+      el.hidden = n === 0;
+    }
+  });
   const fab = $("#fab");
   if (fab) fab.setAttribute("aria-label", `Ver mi pedido (${n} artículo(s))`);
 }
@@ -800,10 +906,10 @@ function seleccionarVarianteTarjeta(id, nombreVar) {
 
   pub.seleccion[id] = v.nombre;
 
-  // Si la variante seleccionada estaba fuera de las primeras pastillas visibles, re-renderiza las pastillas de esa tarjeta
+  // Si la variante seleccionada estaba fuera de las primeras pastillas visibles, re-renderiza la tarjeta
   const card = document.querySelector(`.card-prod[data-id="${CSS.escape(id)}"]`);
   if (card) {
-    const varsCont = card.querySelector(".card-vars");
+    const varsCont = card.querySelector(".card-vars-inline");
     if (varsCont && !varsCont.querySelector(`[data-var-nom="${CSS.escape(v.nombre)}"]`)) {
       card.outerHTML = tarjeta(p);
     } else {
@@ -822,17 +928,12 @@ function seleccionarVarianteTarjeta(id, nombreVar) {
       const estadoEl = card.querySelector("[data-card-estado]");
       if (estadoEl) {
         estadoEl.textContent = v.disponible ? "Disponible" : "Agotado";
-        estadoEl.className = `pill ${v.disponible ? "ok" : "agotado"}`;
-      }
-      const tipoEl = card.querySelector("[data-card-tipo]");
-      if (tipoEl) {
-        const cod = v.codigo || p.codigo || "";
-        tipoEl.textContent = `${CATEGORIAS[p.tipo] || ""}${cod ? ` · ${cod}` : ""}`;
+        estadoEl.className = `estado-dot ${v.disponible ? "ok" : "agotado"}`;
       }
       const btnAdd = card.querySelector("[data-add]");
       if (btnAdd) {
         btnAdd.disabled = !v.disponible;
-        const mostrarVar = !esVarianteUnica(v.nombre);
+        const mostrarVar = vars.length > 1 && !esVarianteUnica(v.nombre);
         btnAdd.textContent = v.disponible
           ? `+ Agregar${mostrarVar ? ` · ${v.nombre}` : ""}`
           : `Agotado${mostrarVar ? ` (${v.nombre})` : ""}`;
@@ -886,6 +987,10 @@ function pintarPedido() {
   const ls = lineasPedido();
   const disp = ls.filter(l => l.disponible);
   const hayAgotados = ls.some(l => !l.disponible);
+  const totalUsd = totalDe(disp);
+  const bsHtml = pub.tasaBcv > 0
+    ? `<p class="bcv-equiv">≈ Bs. ${formatearBs(totalUsd * pub.tasaBcv)} <span>(Tasa BCV: Bs. ${formatearBs(pub.tasaBcv)})</span></p>`
+    : "";
 
   const acciones = disp.length ? `
     <div class="acciones-pedido">
@@ -923,12 +1028,13 @@ function pintarPedido() {
           </div>
         </li>`).join("")}
       </ul>
-      <div class="total-car"><span>Total estimado</span><strong>${usd(totalDe(disp))}</strong></div>
+      <div class="total-car"><span>Total estimado</span><strong>${usd(totalUsd)}</strong></div>
+      ${bsHtml}
       <p class="hint">Los precios individuales por variante y la disponibilidad se confirman por WhatsApp.</p>
       ${acciones}
       ${hayAgotados ? `<p class="hint">Algunos productos de tu pedido ya no están disponibles.</p>` : ""}
       <button type="button" class="link-vaciar" data-vaciar>Vaciar pedido</button>
-    ` : `<p class="vacio-car">Tu pedido está vacío. Elige la medida o color en cualquier producto y toca + Agregar.</p>`}
+    ` : `<p class="vacio-car">Tu pedido está vacío. Elige cualquier producto del catálogo y toca + Agregar.</p>`}
   </div>`;
 }
 
@@ -946,43 +1052,6 @@ async function compartir(id) {
     if (err && err.name === "AbortError") return;
   }
   window.open(`https://wa.me/?text=${encodeURIComponent(`${texto}\n${url}`)}`, "_blank", "noopener");
-}
-
-/* ---------- Categorías en Bento Grid Editorial ---------- */
-function claseBentoCat(i, total) {
-  if (i === 0) return "bento-featured";
-  if (i === 1 && total >= 3) return "bento-wide";
-  if (i > 4 && i % 5 === 0) return "bento-wide";
-  return "";
-}
-
-function pintarCategorias() {
-  const cats = categoriasConProductos();
-  const sec = $("#categorias");
-  if (!sec) return;
-  sec.hidden = cats.length === 0;
-  const btnTodas = $("#btnVerTodasCats");
-  if (btnTodas) btnTodas.hidden = pub.tipo === "todos";
-  $("#catGrid").innerHTML = cats.map((c, i) => {
-    const activa = pub.tipo === c.k;
-    const tam = claseBentoCat(i, cats.length);
-    const badge = i === 0 ? "Colección destacada" : `${c.n} artículo${c.n === 1 ? "" : "s"}`;
-    return `
-    <button type="button" class="cat bento-cat ${tam} ${activa ? "on" : ""}" data-cat="${esc(c.k)}" aria-pressed="${activa}">
-      <span class="cat-foto">
-        ${c.portada ? `<img src="${esc(c.portada)}" alt="${esc(c.nombre)}" loading="lazy">` : `<span class="cat-placeholder">${c.ico}</span>`}
-      </span>
-      <span class="cat-velo" aria-hidden="true"></span>
-      <span class="cat-badge">${esc(badge)}</span>
-      <span class="cat-txt">
-        <span class="cat-info">
-          <b>${esc(c.nombre)}</b>
-          <small>${c.n} producto${c.n === 1 ? "" : "s"} · ${c.disp} disponible${c.disp === 1 ? "" : "s"}</small>
-        </span>
-        <span class="cat-flecha" aria-hidden="true">→</span>
-      </span>
-    </button>`;
-  }).join("");
 }
 
 /* ---------- Lista de productos ---------- */
@@ -1012,13 +1081,10 @@ function tarjeta(p) {
   const foto = fotosDe(p)[0] || "";
   const vars = variantesDe(p);
   const vSel = varianteSeleccionadaDe(p);
-  const mostrarVars = tieneSelectorVariantes(p);
-  const usos = Array.isArray(p.usos) ? p.usos.filter(Boolean) : [];
-  const subInfo = !mostrarVars
-    ? (usos[0] ? usos[0] : (p.descripcion ? p.descripcion : ""))
-    : "";
+  // Solo muestra selector de variantes en la tarjeta cuando existen 2 o más opciones
+  const mostrarVars = vars.length > 1;
 
-  // Si hay muchas variantes, muestra las primeras MAX_PILLS_TARJETA garantizando que la seleccionada esté visible
+  // Una sola fila compacta: hasta MAX_PILLS_TARJETA pastillas + botón "+N" para ver lista completa
   let varsVisibles = vars;
   let ocultas = 0;
   if (vars.length > MAX_PILLS_TARJETA) {
@@ -1029,51 +1095,43 @@ function tarjeta(p) {
     ocultas = vars.length - varsVisibles.length;
   }
 
-  const codMostrar = vSel.codigo || p.codigo || "";
-  const mostrarVarBtn = !esVarianteUnica(vSel.nombre);
+  const mostrarVarBtn = mostrarVars && !esVarianteUnica(vSel.nombre);
 
   return `
   <article class="card-prod" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Ver ${esc(p.nombre)}">
     <div class="foto">
-      ${foto ? `<img src="${esc(foto)}" alt="${esc(p.nombre)}" loading="lazy">` : `<span class="sin-foto">Sin foto</span>`}
+      ${foto ? `<img src="${esc(foto)}" alt="${esc(p.nombre)}" loading="lazy" decoding="async">` : `<span class="sin-foto">Sin foto</span>`}
       ${esNuevo(p) ? `<span class="etiqueta-nuevo">Nuevo</span>` : (p.destacado ? `<span class="etiqueta-nuevo">★ Destacado</span>` : "")}
-      ${vars.length > 1 ? `<span class="etiqueta-vars-cnt">${vars.length} ${etiquetaTipoVariante(vars).toLowerCase()}</span>` : ""}
+      ${mostrarVars ? `<button type="button" class="etiqueta-vars-cnt" data-abrir-vars="${esc(p.id)}" title="Ver todas las opciones">${vars.length} ${etiquetaTipoVariante(vars).toLowerCase()}</button>` : ""}
     </div>
     <div class="cuerpo">
-      <span class="tipo" data-card-tipo>${esc(CATEGORIAS[p.tipo] || "")}${codMostrar ? ` · ${esc(codMostrar)}` : ""}</span>
-      <h3>${esc(p.nombre)}</h3>
-      ${subInfo ? `<p class="card-subinfo">${esc(subInfo)}</p>` : ""}
+      <span class="tipo" data-card-tipo>${esc(CATEGORIAS[p.tipo] || "Catálogo")}</span>
+      <h3 title="${esc(p.nombre)}">${esc(p.nombre)}</h3>
 
       ${mostrarVars ? `
-        <div class="card-vars-wrap">
-          <div class="card-vars-cab">
-            <span class="card-vars-lbl">${esc(etiquetaTipoVariante(vars))}</span>
-            ${vars.length > 3 ? `<button type="button" class="card-vars-ver" data-abrir-vars="${esc(p.id)}">Ver lista (${vars.length}) ▾</button>` : ""}
-          </div>
-          <div class="card-vars" role="group" aria-label="Seleccionar medida o color de ${esc(p.nombre)}">
-            ${varsVisibles.map(v => {
-              const activa = v.nombre === vSel.nombre;
-              return `
-              <button type="button"
-                class="var-pill ${activa ? "on" : ""} ${v.disponible ? "" : "agotada"}"
-                data-card-var="${esc(p.id)}"
-                data-var-nom="${esc(v.nombre)}"
-                aria-pressed="${activa}"
-                title="${esc(v.nombre)} · ${usd(v.precio)} · ${v.disponible ? "Disponible" : "Agotado"}">
-                ${esc(v.nombre)}
-              </button>`;
-            }).join("")}
-            ${ocultas > 0 ? `
-              <button type="button" class="var-pill var-pill-mas" data-abrir-vars="${esc(p.id)}" title="Ver todas las medidas o colores">
-                +${ocultas} más
-              </button>` : ""}
-          </div>
+        <div class="card-vars-inline" role="group" aria-label="Seleccionar medida o color de ${esc(p.nombre)}">
+          ${varsVisibles.map(v => {
+            const activa = v.nombre === vSel.nombre;
+            return `
+            <button type="button"
+              class="var-pill ${activa ? "on" : ""} ${v.disponible ? "" : "agotada"}"
+              data-card-var="${esc(p.id)}"
+              data-var-nom="${esc(v.nombre)}"
+              aria-pressed="${activa}"
+              title="${esc(v.nombre)} · ${usd(v.precio)} · ${v.disponible ? "Disponible" : "Agotado"}">
+              ${esc(v.nombre)}
+            </button>`;
+          }).join("")}
+          ${ocultas > 0 ? `
+            <button type="button" class="var-pill var-pill-mas" data-abrir-vars="${esc(p.id)}" title="Ver todas las medidas o colores">
+              +${ocultas}
+            </button>` : ""}
         </div>
       ` : ""}
 
       <div class="fila-precio">
         <strong data-card-precio="${esc(p.id)}">${usd(vSel.precio)}</strong>
-        <span class="pill ${vSel.disponible ? "ok" : "agotado"}" data-card-estado="${esc(p.id)}">${vSel.disponible ? "Disponible" : "Agotado"}</span>
+        <span class="estado-dot ${vSel.disponible ? "ok" : "agotado"}" data-card-estado="${esc(p.id)}">${vSel.disponible ? "Disponible" : "Agotado"}</span>
       </div>
       <button type="button" class="btn sm add" data-add="${esc(p.id)}" ${vSel.disponible ? "" : "disabled"} aria-label="Agregar ${esc(p.nombre)} al pedido">
         ${vSel.disponible ? `+ Agregar${mostrarVarBtn ? ` · ${esc(vSel.nombre)}` : ""}` : `Agotado${mostrarVarBtn ? ` (${esc(vSel.nombre)})` : ""}`}
@@ -1098,7 +1156,7 @@ function render() {
   const totalDest = pub.items.filter(p => p.destacado).length;
   const totalNuevos = pub.items.filter(p => esNuevo(p)).length;
 
-  const chips = [["todos", `Todos (${pub.items.length})`], ...cats.map(c => [c.k, `${c.ico} ${c.nombre} (${c.n})`])]
+  const chips = [["todos", `✦ Todos (${pub.items.length})`], ...cats.map(c => [c.k, `${c.ico} ${c.nombre} (${c.n})`])]
     .map(([k, l]) => `<button type="button" class="chip ${pub.tipo === k ? "on" : ""}" data-tipo="${esc(k)}">${esc(l)}</button>`)
     .join("");
   $("#chips").innerHTML = chips
@@ -1146,37 +1204,15 @@ function render() {
   const btnLimpiar = $("#btnLimpiarFiltros");
   if (btnLimpiar) btnLimpiar.hidden = !hayFiltroActivo;
 
-  pintarCategorias();
   pintarMegaMenu();
 
   const lista = visibles();
   $("#grid").innerHTML = lista.map(tarjeta).join("");
-  $("#conteo").textContent = `${lista.length} de ${pub.items.length} producto(s)`;
+  $("#conteo").textContent = `${lista.length} de ${pub.items.length}`;
   $("#vacio").textContent = pub.items.length
     ? "No encontramos productos con esos criterios. Prueba limpiando los filtros."
     : "Pronto subiremos nuestros productos. ¡Vuelve pronto!";
   $("#vacio").hidden = lista.length > 0;
-
-  $("#heroTotal").textContent = pub.items.length;
-  $("#heroConteo").hidden = pub.items.length === 0;
-  const heroDisp = $("#heroDisp");
-  const heroDispItem = $("#heroDispItem");
-  if (heroDisp && heroDispItem) {
-    heroDisp.textContent = totalDisp;
-    heroDispItem.hidden = pub.items.length === 0;
-  }
-  const heroCats = $("#heroCats");
-  const heroCatItem = $("#heroCatItem");
-  if (heroCats && heroCatItem) {
-    heroCats.textContent = cats.length;
-    heroCatItem.hidden = cats.length === 0;
-  }
-  const subTodos = $("#optSubTodos");
-  if (subTodos && pub.items.length) subTodos.textContent = `${pub.items.length} productos base publicados`;
-  const subDisp = $("#optSubDisp");
-  if (subDisp && pub.items.length) subDisp.textContent = `${totalDisp} artículos listos para entrega`;
-  const subCats = $("#optSubCats");
-  if (subCats && cats.length) subCats.textContent = `${cats.length} secciones disponibles`;
 }
 
 /* ---------- Ficha de producto ---------- */
@@ -1212,6 +1248,9 @@ function pintarDetalle() {
   const dispActual = !!vElegida.disponible;
   const codActual = vElegida.codigo || p.codigo || "";
   const varTxt = !esVarianteUnica(vElegida.nombre) ? ` (${vElegida.nombre})` : "";
+  const bsDetalle = pub.tasaBcv > 0
+    ? `<p class="bcv-equiv">≈ Bs. ${formatearBs(precioActual * pub.tasaBcv)} <span>(Tasa BCV: Bs. ${formatearBs(pub.tasaBcv)})</span></p>`
+    : "";
 
   const mensaje = `Hola, me interesa: ${p.nombre}${codActual ? ` (Código: ${codActual})` : ""}${varTxt} · ${usd(precioActual)}.`;
   const wa = waLink(mensaje);
@@ -1237,6 +1276,7 @@ function pintarDetalle() {
         <span>${usd(precioActual)}</span>
         <span class="pill ${dispActual ? "ok" : "agotado"}">${dispActual ? "Disponible" : "Agotado"}</span>
       </p>
+      ${bsDetalle}
       ${p.descripcion ? `<p class="desc">${esc(p.descripcion)}</p>` : ""}
 
       ${tieneSelectorVariantes(p) ? `
@@ -1409,35 +1449,44 @@ document.addEventListener("click", (e) => {
     return abrirDetalle(megaProd.dataset.megaProd);
   }
 
-  if (t.closest("#fab") || t.closest("#btnPedidoTop") || t.closest("#btnPedidoPie")) return abrirPedido();
-  if (t.closest("#btnLimpiarFiltros") || t.closest("#btnVerTodasCats")) return limpiarFiltros();
+  // Controles del carrusel principal (flechas y puntos)
+  if (t.closest("#heroPrev")) {
+    if (rotFondo) rotFondo.mover(-1);
+    return;
+  }
+  if (t.closest("#heroNext")) {
+    if (rotFondo) rotFondo.mover(1);
+    return;
+  }
+  const heroDot = t.closest("[data-hero-dot]");
+  if (heroDot) {
+    if (rotFondo) rotFondo.ir(Number(heroDot.dataset.heroDot) || 0);
+    return;
+  }
 
-  const opcInicio = t.closest("[data-opcion-inicio]");
-  if (opcInicio) {
-    const modo = opcInicio.dataset.opcionInicio;
-    if (modo === "pedido") return abrirPedido();
-    if (modo === "categorias") {
-      if (window.matchMedia("(max-width: 760px)").matches) {
-        return abrirBottomSheetCategorias();
-      }
-      const sec = $("#categorias");
-      if (sec && !sec.hidden) sec.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
-    if (modo === "disponibles") {
-      pub.tipo = "todos";
-      pub.soloDisp = true;
-      pub.vistaProd = "disponibles";
-      render();
+  // Barra inferior móvil (Inicio / Categorías / Catálogo / Pedido)
+  const mobNav = t.closest("[data-mobile-nav]");
+  if (mobNav) {
+    const dest = mobNav.dataset.mobileNav;
+    $$("[data-mobile-nav]").forEach(b => b.classList.toggle("active", b === mobNav));
+    if (dest === "pedido") return abrirPedido();
+    if (dest === "categorias") return abrirBottomSheetCategorias();
+    if (dest === "productos") {
       const sec = $("#productosSec");
       if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-    limpiarFiltros();
-    const sec = $("#productosSec");
-    if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
     return;
   }
+
+  const navSec = t.closest("[data-nav-sec]");
+  if (navSec) {
+    $$("[data-nav-sec]").forEach(a => a.classList.toggle("active", a === navSec));
+  }
+
+  if (t.closest("#fab") || t.closest("#btnPedidoTop") || t.closest("#btnPedidoPie")) return abrirPedido();
+  if (t.closest("#btnLimpiarFiltros")) return limpiarFiltros();
 
   const vistaBtn = t.closest("[data-vista-prod]");
   if (vistaBtn) {
@@ -1463,15 +1512,6 @@ document.addEventListener("click", (e) => {
     detalle.variante = opcion.dataset.var;
     seleccionarVarianteTarjeta(detalle.id, detalle.variante);
     return pintarDetalle();
-  }
-
-  const cat = t.closest("[data-cat]");
-  if (cat) {
-    pub.tipo = pub.tipo === cat.dataset.cat ? "todos" : cat.dataset.cat;
-    render();
-    const sec = $("#productosSec");
-    if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
-    return;
   }
 
   const chip = t.closest("[data-tipo]");
@@ -1532,7 +1572,7 @@ async function cargar() {
     sb.from("catalogo_publico").select("*"),
     sb.from("carrusel").select("url").eq("activo", true).order("orden", { ascending: true }),
     sb.from("categorias_publicas").select("*"),
-    sb.from("configuracion_catalogo").select("clave, valor").eq("clave", "hero_pie_url").maybeSingle(),
+    sb.from("configuracion_catalogo").select("clave, valor").in("clave", ["hero_pie_url", "tasa_bcv"]),
   ]);
   const aviso = $("#avisoCarga");
   if (cat.error) {
@@ -1545,7 +1585,16 @@ async function cargar() {
   const filtrados = (cat.data || []).filter(p => !pub.categoriasOk || CATEGORIAS[p.tipo]);
   pub.items = consolidarProductosCatalogo(filtrados);
   pub.fotos = car.error ? [] : (car.data || []).map(f => urlSegura(f.url)).filter(Boolean);
-  pub.heroPieUrl = (!cfg.error && cfg.data && cfg.data.valor) ? urlSegura(cfg.data.valor) : "";
+
+  const cfgMap = {};
+  if (!cfg.error && Array.isArray(cfg.data)) {
+    cfg.data.forEach(r => { if (r && r.clave) cfgMap[r.clave] = r.valor; });
+  }
+  pub.heroPieUrl = cfgMap.hero_pie_url ? urlSegura(cfgMap.hero_pie_url) : "";
+  if (!pub.tasaBcv && cfgMap.tasa_bcv) {
+    const tasaCfg = Number(String(cfgMap.tasa_bcv).replace(",", "."));
+    if (Number.isFinite(tasaCfg) && tasaCfg > 0) aplicarTasaBcv(tasaCfg);
+  }
 
   aviso.textContent = "No pudimos cargar las categorías. Intenta de nuevo en un momento.";
   aviso.hidden = !cats.error;
@@ -1560,6 +1609,8 @@ function iniciar() {
   pedido = cargarPedido();
   configurarMegaMenuHover();
   configurarGestoBottomSheet();
+  configurarGestoCarrusel();
+  sincronizarTasaBcvOficial();
 
   $("#buscar").addEventListener("input", e => { pub.q = e.target.value; render(); });
   $("#orden").addEventListener("change", e => { pub.orden = e.target.value; render(); });

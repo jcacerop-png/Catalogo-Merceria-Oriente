@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Mercería Oriente · Catálogo en línea</title>
-  <meta name="description" content="Catálogo de Mercería Oriente: máquinas de coser, hilos, telas, cintas, cierres y bisutería. Precios en dólares (USD).">
+  <meta name="description" content="Catálogo de Mercería Oriente: máquinas de coser, hilos, telas, cintas, cierres, accesorios metálicos y bisutería. Precios en dólares (USD) y tasa BCV en vivo.">
   <link rel="icon" href="logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,20 +13,23 @@
 </head>
 <body>
 
-<!-- ============ ENCABEZADO (entrada directa al catálogo sin portada bloqueante) ============ -->
+<!-- ============ ENCABEZADO STICKY (estilo refinado oscuro + dorado) ============ -->
 <header class="top">
   <div class="wrap bar">
-    <a class="brand" href="#catalogo">
-      <img class="logo" src="logo.png" alt="Logo de Mercería Oriente">
-      <span class="marca">Mercería<br><small>Oriente</small></span>
+    <a class="brand" href="#inicio">
+      <span class="brand-crest">
+        <img class="logo" src="logo.png" alt="Logo de Mercería Oriente">
+      </span>
+      <span class="marca">Mercería Oriente<small>Catálogo en línea</small></span>
     </a>
+
     <nav class="nav-top" aria-label="Navegación rápida">
-      <a class="nav-link" href="#catalogo">Inicio</a>
+      <a class="nav-link active" href="#inicio" data-nav-sec="inicio">Inicio</a>
       <div class="nav-mega-wrap" id="navMegaWrap">
-        <a class="nav-link nav-mega-trigger" href="#categorias" id="btnMegaCats" aria-haspopup="true" aria-expanded="false">
+        <a class="nav-link nav-mega-trigger" href="#productosSec" id="btnMegaCats" aria-haspopup="true" aria-expanded="false">
           Categorías <span class="mega-caret" aria-hidden="true">▾</span>
         </a>
-        <!-- Mega Menu on hover: 3 columnas con iconos y descripciones + tarjeta destacada con imagen a la derecha -->
+        <!-- Mega Menu en escritorio: 3 columnas con iconos y descripciones + producto destacado -->
         <div class="mega-menu" id="megaMenu" role="region" aria-label="Categorías de Mercería Oriente">
           <div class="mega-grid">
             <div class="mega-main">
@@ -43,93 +46,54 @@
           </div>
         </div>
       </div>
-      <a class="nav-link" href="#productosSec">Productos</a>
-      <a class="nav-link" href="#pieHero">Contacto</a>
+      <a class="nav-link" href="#productosSec" data-nav-sec="productos">Productos</a>
+      <a class="nav-link" href="#pieHero" data-nav-sec="contacto">Contacto</a>
     </nav>
+
     <div class="acciones">
-      <button type="button" class="btn ghost sm btn-cats-movil" id="btnCatsMovil" aria-label="Categorías">
-        ❖ Categorías
+      <button type="button" class="btn ghost sm btn-pedido-nav" id="btnPedidoTop" aria-label="Ver mi pedido">
+        <svg class="nav-cart-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>
+        <span class="btn-lbl-txt">Mi pedido</span>
+        <span class="badge-top" id="topPedidoNum" hidden>0</span>
       </button>
-      <button type="button" class="btn ghost sm" id="btnPedidoTop" aria-label="Ver mi pedido">
-        🛒 Mi pedido <span class="badge-top" id="topPedidoNum" hidden>0</span>
-      </button>
-      <button type="button" class="btn ghost sm" data-tema aria-label="Cambiar tema">☀ Tema claro</button>
-      <a class="btn sm" id="btnWa" target="_blank" rel="noopener">WhatsApp</a>
+      <button type="button" class="btn ghost sm" data-tema aria-label="Cambiar tema">🌙 Oscuro</button>
+      <a class="btn sm btn-wa-top" id="btnWa" target="_blank" rel="noopener">WhatsApp</a>
     </div>
   </div>
 </header>
 
 <main class="wrap" id="catalogo">
 
-  <section class="hero">
-    <div id="heroFondo" class="hero-carrusel-fondo" aria-hidden="true"></div>
-    <div class="hero-deco" aria-hidden="true"></div>
-    <div class="hero-grid">
-      <div class="hero-col-texto">
-        <span class="eyebrow">Catálogo en línea · Mercería Oriente</span>
-        <h1>Todo para <em>coser, bordar y crear</em></h1>
-        <p class="hero-lead">Máquinas de coser, hilos, cintas, elásticos, cierres y bisutería para tus proyectos. Precios en dólares y disponibilidad actualizada en vivo.</p>
-        <ul class="hero-datos">
-          <li id="heroConteo" hidden><b id="heroTotal">0</b> productos publicados</li>
-          <li id="heroDispItem" hidden><b id="heroDisp">0</b> disponibles</li>
-          <li id="heroCatItem" hidden><b id="heroCats">0</b> categorías</li>
-          <li><b>USD</b> precios al detal</li>
-        </ul>
-      </div>
+  <!-- ============ CARRUSEL HERO (diseño Draw.io: carrusel con logo circular + bienvenida + Tasa BCV) ============ -->
+  <section class="hero-carrusel" id="inicio" aria-label="Galería y bienvenida de Mercería Oriente">
+    <div id="heroFondo" class="hero-carrusel-slides" aria-hidden="true"></div>
+    <div class="hero-carrusel-velo" aria-hidden="true"></div>
 
-      <!-- Opciones interactivas de inicio -->
-      <div class="hero-opciones" aria-label="Opciones rápidas del catálogo">
-        <button type="button" class="hero-opcion" data-opcion-inicio="todos">
-          <span class="hero-opcion-ico">✦</span>
-          <div>
-            <strong>Ver todo el catálogo</strong>
-            <small id="optSubTodos">Explorar todos los artículos</small>
-          </div>
-        </button>
-        <button type="button" class="hero-opcion" data-opcion-inicio="disponibles">
-          <span class="hero-opcion-ico">✔</span>
-          <div>
-            <strong>Disponibles para entrega</strong>
-            <small id="optSubDisp">Artículos con existencia inmediata</small>
-          </div>
-        </button>
-        <button type="button" class="hero-opcion" data-opcion-inicio="categorias">
-          <span class="hero-opcion-ico">❖</span>
-          <div>
-            <strong>Explorar por categoría</strong>
-            <small id="optSubCats">Cintas, hilos, agujas, cierres y más</small>
-          </div>
-        </button>
-        <button type="button" class="hero-opcion" data-opcion-inicio="pedido">
-          <span class="hero-opcion-ico">🛒</span>
-          <div>
-            <strong>Armar y enviar mi pedido</strong>
-            <small id="optSubPedido">Envía tu lista directo por WhatsApp</small>
-          </div>
-        </button>
+    <div class="hero-bienvenida-wrap">
+      <div class="hero-logo-circulo">
+        <img src="logo.png" alt="Logo de Mercería Oriente">
+      </div>
+      <div class="hero-bienvenida-card">
+        <h1 class="hero-bienvenida-titulo">BIENVENIDO A <span>MERCERÍA ORIENTE</span></h1>
+        <div class="hero-bcv-linea" title="Tasa oficial del Banco Central de Venezuela actualizada automáticamente">
+          <span class="bcv-dot" aria-hidden="true"></span>
+          <span class="hero-bcv-lbl">TASA BCV:</span>
+          <strong id="heroBcvValor" data-bcv-valor>Bs. --</strong>
+        </div>
       </div>
     </div>
+
+    <button type="button" class="hero-nav-btn prev" id="heroPrev" aria-label="Imagen anterior" hidden>‹</button>
+    <button type="button" class="hero-nav-btn next" id="heroNext" aria-label="Siguiente imagen" hidden>›</button>
+    <div class="hero-dots" id="heroDots" aria-label="Indicadores del carrusel" hidden></div>
   </section>
 
-  <!-- Categorías en Bento Grid Editorial (aparecen cuando hay productos en la categoría) -->
-  <section class="categorias" id="categorias" hidden>
-    <div class="cabecera-seccion">
-      <div>
-        <span class="eyebrow">Colecciones y departamentos</span>
-        <h2>Explora nuestras categorías</h2>
-        <p class="muted small">Selecciona una sección para filtrar el catálogo al instante</p>
-      </div>
-      <button type="button" class="btn ghost sm" id="btnVerTodasCats" hidden>Ver todas las categorías</button>
-    </div>
-    <div class="bento-cats" id="catGrid"></div>
-  </section>
-
-  <!-- Sección de productos y buscador -->
+  <!-- ============ CATÁLOGO DE PRODUCTOS (directo, limpio y ordenado) ============ -->
   <section id="productosSec" class="productos-sec">
     <div class="cabecera-seccion cabecera-productos">
-      <div>
-        <span class="eyebrow">Catálogo</span>
+      <div class="cabecera-titulo-wrap">
         <h2 id="tituloSeccionProd">Todos los productos</h2>
+        <span class="conteo-pill" id="conteo"></span>
       </div>
       <div class="filtros-rapidos" id="filtrosRapidos">
         <button type="button" class="chip sm on" data-vista-prod="todos">Todos</button>
@@ -140,24 +104,28 @@
     </div>
 
     <div class="toolbar">
-      <input id="buscar" class="input" type="search" placeholder="Busca por nombre, código, categoría, medida, uso o color…" autocomplete="off">
-      <button type="button" class="btn ghost sm toolbar-bs-btn" id="btnToolbarCats" aria-label="Filtrar por categoría">
-        ❖ <span id="lblCatActiva">Categorías</span> ▾
-      </button>
-      <select id="orden" aria-label="Ordenar">
-        <option value="destacados">Destacados primero</option>
-        <option value="precio-asc">Precio: menor a mayor</option>
-        <option value="precio-desc">Precio: mayor a menor</option>
-        <option value="nombre">Nombre A–Z</option>
-      </select>
-      <button type="button" class="btn ghost sm toolbar-bs-btn solo-movil-orden" id="btnOrdenMovil" aria-label="Ordenar productos">
-        ⇅ <span id="lblOrdenMovil">Ordenar</span> ▾
-      </button>
-      <button type="button" class="btn ghost sm" id="btnLimpiarFiltros" hidden>Limpiar filtros ✕</button>
+      <div class="search-wrap">
+        <span class="search-ico" aria-hidden="true">🔍</span>
+        <input id="buscar" class="input" type="search" placeholder="Buscar producto, medida, categoría o color…" autocomplete="off" aria-label="Buscar productos">
+      </div>
+      <div class="toolbar-controles">
+        <button type="button" class="btn ghost sm toolbar-bs-btn" id="btnToolbarCats" aria-label="Filtrar por categoría">
+          ❖ <span id="lblCatActiva">Categorías</span> ▾
+        </button>
+        <select id="orden" aria-label="Ordenar productos">
+          <option value="destacados">Destacados primero</option>
+          <option value="precio-asc">Precio: menor a mayor</option>
+          <option value="precio-desc">Precio: mayor a menor</option>
+          <option value="nombre">Nombre A–Z</option>
+        </select>
+        <button type="button" class="btn ghost sm toolbar-bs-btn solo-movil-orden" id="btnOrdenMovil" aria-label="Ordenar productos">
+          ⇅ <span id="lblOrdenMovil">Ordenar</span> ▾
+        </button>
+        <button type="button" class="btn ghost sm" id="btnLimpiarFiltros" hidden>Limpiar ✕</button>
+      </div>
     </div>
 
-    <div class="chips" id="chips"></div>
-    <p class="muted small" id="conteo"></p>
+    <div class="chips" id="chips" role="tablist" aria-label="Categorías del catálogo"></div>
 
     <p class="error" id="avisoCarga" hidden></p>
     <div class="grid" id="grid"></div>
@@ -178,7 +146,7 @@
       <div class="pie-hero-acciones">
         <a class="btn pie-btn-wa" id="btnWaPie" target="_blank" rel="noopener">Consultar por WhatsApp →</a>
         <button type="button" class="btn ghost pie-btn-sec" id="btnPedidoPie">🛒 Ver mi carrito</button>
-        <a class="btn ghost pie-btn-sec" href="#catalogo">↑ Volver arriba</a>
+        <a class="btn ghost pie-btn-sec" href="#inicio">↑ Volver arriba</a>
       </div>
     </div>
     <div class="pie-hero-barra">
@@ -188,7 +156,27 @@
   </div>
 </footer>
 
-<!-- Botón flotante del carrito: visible desde el inicio -->
+<!-- Barra de navegación inferior en teléfono (estilo app, inspirada en El Caballero del Pool) -->
+<nav class="mobile-bottom-nav" aria-label="Navegación móvil">
+  <button type="button" class="mobile-nav-item active" data-mobile-nav="inicio">
+    <span class="mobile-nav-ico" aria-hidden="true">🏠</span>
+    <small>Inicio</small>
+  </button>
+  <button type="button" class="mobile-nav-item" data-mobile-nav="categorias">
+    <span class="mobile-nav-ico" aria-hidden="true">❖</span>
+    <small>Categorías</small>
+  </button>
+  <button type="button" class="mobile-nav-item" data-mobile-nav="productos">
+    <span class="mobile-nav-ico" aria-hidden="true">🛍️</span>
+    <small>Catálogo</small>
+  </button>
+  <button type="button" class="mobile-nav-item" data-mobile-nav="pedido">
+    <span class="mobile-nav-ico" aria-hidden="true">🛒<span class="mobile-nav-badge" id="mobileNavPedidoNum" hidden>0</span></span>
+    <small>Pedido</small>
+  </button>
+</nav>
+
+<!-- Botón flotante del carrito en escritorio -->
 <button class="fab" id="fab" aria-label="Ver mi pedido">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/></svg>
   <span class="fab-num" id="fabNum" hidden>0</span>
@@ -196,7 +184,7 @@
 
 <div id="modal" class="modal" hidden><div class="sheet" role="dialog" aria-modal="true"></div></div>
 
-<!-- Mobile Bottom Sheet (drag handle, rounded top corners 24px, list of options, swipe down to close) -->
+<!-- Mobile Bottom Sheet (manija, esquinas 24px, swipe down para cerrar) -->
 <div id="bottomSheetModal" class="bs-backdrop" hidden>
   <div class="bs-sheet" id="bottomSheet" role="dialog" aria-modal="true" aria-labelledby="bsTitulo">
     <div class="bs-drag-area" id="bsDragArea" title="Desliza hacia abajo para cerrar">
